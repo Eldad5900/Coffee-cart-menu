@@ -1,0 +1,11 @@
+<svg width="240" height="240" viewBox="0 0 240 240" fill="none" xmlns="http://www.w3.org/2000/svg">
+  <rect width="240" height="240" rx="36" fill="#F7F3EE"/>
+  <path d="M78 84H162C168.627 84 174 89.373 174 96V128C174 134.627 168.627 140 162 140H78C71.3726 140 66 134.627 66 128V96C66 89.373 71.3726 84 78 84Z" fill="#fff" stroke="#5F4A3C" stroke-width="8"/>
+  <path d="M78 132H162" stroke="#5F4A3C" stroke-width="8" stroke-linecap="round"/>
+  <path d="M84 72C84 62.0589 92.0589 54 102 54H126C135.941 54 144 62.0589 144 72V84" stroke="#5F4A3C" stroke-width="8" stroke-linecap="round"/>
+  <path d="M100 58C100 53.5817 103.582 50 108 50H132C136.418 50 140 53.5817 140 58V62" stroke="#5F4A3C" stroke-width="6" stroke-linecap="round"/>
+  <path d="M100 66C100 63.7909 101.791 62 104 62H136C138.209 62 140 63.7909 140 66V68" stroke="#5F4A3C" stroke-width="6" stroke-linecap="round"/>
+  <path d="M94 154H146" stroke="#5F4A3C" stroke-width="10" stroke-linecap="round"/>
+  <path d="M80 174C80 174 82 186 94 186H146C158 186 160 174 160 174" stroke="#5F4A3C" stroke-width="8" stroke-linecap="round"/>
+  <text x="120" y="220" text-anchor="middle" fill="#5F4A3C" font-family="Segoe UI, Tahoma, Geneva, Verdana, sans-serif" font-size="26" font-weight="700">עלמיא</text>
+</svg>
