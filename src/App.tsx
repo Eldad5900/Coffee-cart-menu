@@ -98,6 +98,10 @@ function App() {
   const uploadItemImage = async (categoryIndex: number, itemIndex: number, file: File) => {
     const formData = new FormData();
     formData.append('image', file);
+    const previousImageUrl = menuCategories[categoryIndex]?.items[itemIndex]?.imageUrl;
+    if (previousImageUrl) {
+      formData.append('previousImageUrl', previousImageUrl);
+    }
 
     const response = await fetch('/api/upload-image', {
       method: 'POST',

@@ -37,6 +37,43 @@ const storage = multer.diskStorage({
 const upload = multer({ storage });
 app.use('/uploads', express.static(uploadDir));
 
+function getUploadedImageUrls(categories) {
+  const urls = new Set();
+
+  for (const category of categories) {
+    if (!Array.isArray(category?.items)) continue;
+    for (const item of category.items) {
+      if (typeof item?.imageUrl === 'string' && item.imageUrl.startsWith('/uploads/')) {
+        urls.add(item.imageUrl);
+      }
+    }
+  }
+
+  return urls;
+}
+
+async function deleteUploadedImage(imageUrl) {
+  if (typeof imageUrl !== 'string' || !imageUrl.startsWith('/uploads/')) return;
+
+  const encodedName = imageUrl.slice('/uploads/'.length);
+  let filename;
+  try {
+    filename = decodeURIComponent(encodedName);
+  } catch {
+    return;
+  }
+
+  if (!filename || path.basename(filename) !== filename) return;
+
+  try {
+    await fs.promises.unlink(path.join(uploadDir, filename));
+  } catch (error) {
+    if (error.code !== 'ENOENT') {
+      console.error(`Failed to delete unused upload ${filename}:`, error);
+    }
+  }
+}
+
 const client = new MongoClient(MONGO_URL);
 const ADMIN_USER = process.env.ADMIN_USER;
 const ADMIN_PASS = process.env.ADMIN_PASS;
@@ -81,12 +118,29 @@ app.post('/api/admin/login', async (req, res) => {
   return res.status(401).json({ error: 'שם משתמש או סיסמה לא נכונים' });
 });
 
-app.post('/api/upload-image', upload.single('image'), (req, res) => {
+app.post('/api/upload-image', upload.single('image'), async (req, res) => {
   if (!req.file) {
     return res.status(400).json({ error: 'No file uploaded' });
   }
 
   const fileUrl = `/uploads/${encodeURIComponent(req.file.filename)}`;
+
+  // A newly uploaded replacement may itself be an unsaved replacement. Delete
+  // it only when the persisted menu does not still reference it.
+  const previousImageUrl = req.body.previousImageUrl;
+  if (typeof previousImageUrl === 'string' && previousImageUrl !== fileUrl) {
+    try {
+      const collection = client.db(MENU_DB).collection(MENU_COLLECTION);
+      const isStillUsed = await collection.findOne(
+        { 'items.imageUrl': previousImageUrl },
+        { projection: { _id: 1 } }
+      );
+      if (!isStillUsed) await deleteUploadedImage(previousImageUrl);
+    } catch (error) {
+      console.error('Failed to check previous image usage:', error);
+    }
+  }
+
   return res.json({ url: fileUrl });
 });
 
@@ -99,8 +153,23 @@ app.put('/api/menu', async (req, res) => {
   try {
     const db = client.db(MENU_DB);
     const collection = db.collection(MENU_COLLECTION);
+    const existingCategories = await collection.find().toArray();
+    const previousUploadUrls = getUploadedImageUrls(existingCategories);
+    const currentUploadUrls = getUploadedImageUrls(categories);
+
     await collection.deleteMany({});
-    await collection.insertMany(categories);
+    if (categories.length > 0) {
+      await collection.insertMany(categories);
+    }
+
+    // Only delete uploads that were previously persisted and are no longer in
+    // the newly saved menu. Never sweep unrelated files from the directory.
+    await Promise.all(
+      [...previousUploadUrls]
+        .filter((imageUrl) => !currentUploadUrls.has(imageUrl))
+        .map(deleteUploadedImage)
+    );
+
     return res.json({ message: 'Menu updated' });
   } catch (error) {
     console.error('Failed to update menu:', error);
