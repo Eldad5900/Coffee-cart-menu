@@ -314,9 +314,9 @@ async function startServer() {
     );
     console.log(`Admin user ensured in ${ADMIN_DB}.${ADMIN_COLLECTION}`);
 
-    app.listen(PORT, () => {
-      console.log(`Server running on http://localhost:${PORT}`);
-      console.log(`MongoDB connected at ${MONGO_URL} using menu DB ${MENU_DB} and admin DB ${ADMIN_DB}`);
+    app.listen(PORT, '0.0.0.0', () => {
+      console.log(`Server running on port ${PORT}`);
+      console.log(`MongoDB connected using menu DB ${MENU_DB} and admin DB ${ADMIN_DB}`);
     });
   } catch (error) {
     console.error('Failed to start server:', error);
