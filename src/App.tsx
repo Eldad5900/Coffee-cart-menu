@@ -13,6 +13,7 @@ type MenuItem = {
   price: string;
   imageId: string;
   imageUrl?: string;
+  imagePublicId?: string;
   spicy?: boolean;
 };
 
@@ -99,8 +100,12 @@ function App() {
     const formData = new FormData();
     formData.append('image', file);
     const previousImageUrl = menuCategories[categoryIndex]?.items[itemIndex]?.imageUrl;
+    const previousImagePublicId = menuCategories[categoryIndex]?.items[itemIndex]?.imagePublicId;
     if (previousImageUrl) {
       formData.append('previousImageUrl', previousImageUrl);
+    }
+    if (previousImagePublicId) {
+      formData.append('previousImagePublicId', previousImagePublicId);
     }
 
     const response = await fetch('/api/upload-image', {
@@ -115,6 +120,7 @@ function App() {
 
     const result = await response.json();
     const imageUrl = result.url;
+    const imagePublicId = result.publicId;
 
     setMenuCategories((current) =>
       current.map((category, idx) => {
@@ -122,7 +128,7 @@ function App() {
         return {
           ...category,
           items: category.items.map((item, itemIdx) =>
-            itemIdx === itemIndex ? { ...item, imageUrl } : item
+            itemIdx === itemIndex ? { ...item, imageUrl, imagePublicId } : item
           )
         };
       })

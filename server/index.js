@@ -3,6 +3,7 @@ import cors from 'cors';
 import fs from 'fs';
 import path from 'path';
 import multer from 'multer';
+import { v2 as cloudinary } from 'cloudinary';
 import { MongoClient } from 'mongodb';
 
 const MONGO_URL = process.env.MONGO_URL || 'mongodb://localhost:27017';
@@ -11,6 +12,13 @@ const ADMIN_DB = process.env.MONGO_ADMIN_DB || 'admin';
 const MENU_COLLECTION = process.env.MENU_COLLECTION || 'items';
 const ADMIN_COLLECTION = process.env.ADMIN_COLLECTION || 'admin';
 const PORT = process.env.PORT || 4000;
+
+cloudinary.config({
+  cloud_name: process.env.CLOUDINARY_CLOUD_NAME,
+  api_key: process.env.CLOUDINARY_API_KEY,
+  api_secret: process.env.CLOUDINARY_API_SECRET,
+  secure: true
+});
 
 const app = express();
 app.use(cors());
@@ -26,15 +34,13 @@ if (!fs.existsSync(uploadDir)) {
   fs.mkdirSync(uploadDir, { recursive: true });
 }
 
-const storage = multer.diskStorage({
-  destination: (req, file, cb) => cb(null, uploadDir),
-  filename: (req, file, cb) => {
-    const safeName = `${Date.now()}-${file.originalname.replace(/\s+/g, '-')}`;
-    cb(null, safeName);
+const upload = multer({
+  storage: multer.memoryStorage(),
+  limits: { fileSize: 10 * 1024 * 1024 },
+  fileFilter: (req, file, cb) => {
+    cb(null, file.mimetype.startsWith('image/'));
   }
 });
-
-const upload = multer({ storage });
 app.use('/uploads', express.static(uploadDir));
 
 function getUploadedImageUrls(categories) {
@@ -50,6 +56,41 @@ function getUploadedImageUrls(categories) {
   }
 
   return urls;
+}
+
+function getCloudinaryPublicIds(categories) {
+  const publicIds = new Set();
+
+  for (const category of categories) {
+    if (!Array.isArray(category?.items)) continue;
+    for (const item of category.items) {
+      if (typeof item?.imagePublicId === 'string' && item.imagePublicId) {
+        publicIds.add(item.imagePublicId);
+      }
+    }
+  }
+
+  return publicIds;
+}
+
+function uploadToCloudinary(fileBuffer) {
+  return new Promise((resolve, reject) => {
+    const stream = cloudinary.uploader.upload_stream(
+      { folder: 'coffee-cart', resource_type: 'image' },
+      (error, result) => (error ? reject(error) : resolve(result))
+    );
+    stream.end(fileBuffer);
+  });
+}
+
+async function deleteCloudinaryImage(publicId) {
+  if (typeof publicId !== 'string' || !publicId.startsWith('coffee-cart/')) return;
+
+  try {
+    await cloudinary.uploader.destroy(publicId, { resource_type: 'image' });
+  } catch (error) {
+    console.error(`Failed to delete unused Cloudinary image ${publicId}:`, error);
+  }
 }
 
 async function deleteUploadedImage(imageUrl) {
@@ -120,28 +161,39 @@ app.post('/api/admin/login', async (req, res) => {
 
 app.post('/api/upload-image', upload.single('image'), async (req, res) => {
   if (!req.file) {
-    return res.status(400).json({ error: 'No file uploaded' });
+    return res.status(400).json({ error: 'No valid image uploaded' });
   }
 
-  const fileUrl = `/uploads/${encodeURIComponent(req.file.filename)}`;
+  try {
+    const uploadedImage = await uploadToCloudinary(req.file.buffer);
+    const fileUrl = uploadedImage.secure_url;
+    const publicId = uploadedImage.public_id;
 
-  // A newly uploaded replacement may itself be an unsaved replacement. Delete
-  // it only when the persisted menu does not still reference it.
-  const previousImageUrl = req.body.previousImageUrl;
-  if (typeof previousImageUrl === 'string' && previousImageUrl !== fileUrl) {
-    try {
+    // An unsaved replacement is not referenced by MongoDB and can be removed
+    // immediately. A persisted image is kept until the menu save succeeds.
+    const previousImageUrl = req.body.previousImageUrl;
+    const previousImagePublicId = req.body.previousImagePublicId;
+    if (typeof previousImagePublicId === 'string' && previousImagePublicId !== publicId) {
+      const collection = client.db(MENU_DB).collection(MENU_COLLECTION);
+      const isStillUsed = await collection.findOne(
+        { 'items.imagePublicId': previousImagePublicId },
+        { projection: { _id: 1 } }
+      );
+      if (!isStillUsed) await deleteCloudinaryImage(previousImagePublicId);
+    } else if (typeof previousImageUrl === 'string' && previousImageUrl.startsWith('/uploads/')) {
       const collection = client.db(MENU_DB).collection(MENU_COLLECTION);
       const isStillUsed = await collection.findOne(
         { 'items.imageUrl': previousImageUrl },
         { projection: { _id: 1 } }
       );
       if (!isStillUsed) await deleteUploadedImage(previousImageUrl);
-    } catch (error) {
-      console.error('Failed to check previous image usage:', error);
     }
-  }
 
-  return res.json({ url: fileUrl });
+    return res.json({ url: fileUrl, publicId });
+  } catch (error) {
+    console.error('Failed to upload image to Cloudinary:', error);
+    return res.status(500).json({ error: 'Failed to upload image' });
+  }
 });
 
 app.put('/api/menu', async (req, res) => {
@@ -156,6 +208,8 @@ app.put('/api/menu', async (req, res) => {
     const existingCategories = await collection.find().toArray();
     const previousUploadUrls = getUploadedImageUrls(existingCategories);
     const currentUploadUrls = getUploadedImageUrls(categories);
+    const previousPublicIds = getCloudinaryPublicIds(existingCategories);
+    const currentPublicIds = getCloudinaryPublicIds(categories);
 
     await collection.deleteMany({});
     if (categories.length > 0) {
@@ -168,6 +222,11 @@ app.put('/api/menu', async (req, res) => {
       [...previousUploadUrls]
         .filter((imageUrl) => !currentUploadUrls.has(imageUrl))
         .map(deleteUploadedImage)
+    );
+    await Promise.all(
+      [...previousPublicIds]
+        .filter((publicId) => !currentPublicIds.has(publicId))
+        .map(deleteCloudinaryImage)
     );
 
     return res.json({ message: 'Menu updated' });
