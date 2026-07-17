@@ -7,6 +7,8 @@ import hotChocolateImg from './assets/images/hot-chocolate.svg';
 import macchiatoImg from './assets/images/macchiato.svg';
 import milkPlatterImg from './assets/images/milk-platter.svg';
 
+const API_URL = 'https://coffee-cart-menu.onrender.com';
+
 type MenuItem = {
   name: string;
   description: string;
@@ -77,7 +79,7 @@ function App() {
   useEffect(() => {
     async function loadMenu() {
       try {
-        const response = await fetch('/api/menu');
+        const response = await fetch(`${API_URL}/api/menu`);
         if (!response.ok) {
           throw new Error(`Server responded ${response.status}`);
         }
@@ -94,7 +96,10 @@ function App() {
     loadMenu();
   }, []);
 
-  const getImage = (item: MenuItem) => item.imageUrl ?? imageMap[item.imageId] ?? cappuccinoImg;
+  const getImage = (item: MenuItem) => {
+    if (item.imageUrl?.startsWith('/uploads/')) return `${API_URL}${item.imageUrl}`;
+    return item.imageUrl ?? imageMap[item.imageId] ?? cappuccinoImg;
+  };
 
   const uploadItemImage = async (categoryIndex: number, itemIndex: number, file: File) => {
     const formData = new FormData();
@@ -108,7 +113,7 @@ function App() {
       formData.append('previousImagePublicId', previousImagePublicId);
     }
 
-    const response = await fetch('/api/upload-image', {
+    const response = await fetch(`${API_URL}/api/upload-image`, {
       method: 'POST',
       body: formData
     });
@@ -247,7 +252,7 @@ function App() {
     setSaveStatus('שומר...');
 
     try {
-      const response = await fetch('/api/menu', {
+      const response = await fetch(`${API_URL}/api/menu`, {
         method: 'PUT',
         headers: {
           'Content-Type': 'application/json'
@@ -325,7 +330,7 @@ function App() {
                     setLoginSuccess(null);
 
                     try {
-                      const response = await fetch('/api/admin/login', {
+                      const response = await fetch(`${API_URL}/api/admin/login`, {
                         method: 'POST',
                         headers: {
                           'Content-Type': 'application/json'
